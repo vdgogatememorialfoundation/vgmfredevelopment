@@ -133,7 +133,10 @@ async function checkOpenPaymentLinks(creds: { keyId: string; keySecret: string }
       }
       if (link?.purpose !== "advance" && link?.provider === "razorpay" && link.id && order.paymentStatus !== "Paid" && recent(link.createdAt)) {
         const result = await razorpayLinkStatus(creds, link.id);
-        if (result.status === "paid") {
+        const counted =
+          !!result.paymentId &&
+          (order.razorpayPaymentId === result.paymentId || order.paymentRef === result.paymentId || (order.history ?? []).some((entry) => entry.note?.includes(result.paymentId!)));
+        if (result.status === "paid" && !counted) {
           const at = new Date().toISOString();
           patchShopOrder(order.id, {
             paymentStatus: "Paid",

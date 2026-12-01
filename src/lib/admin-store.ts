@@ -1614,13 +1614,45 @@ export function setPaymentStatus(orderId: string, paymentStatus: Order["paymentS
 export function markPartiallyPaid(orderId: string, amountReceived: number) {
   const order = getOrder(orderId);
   if (!order) return "Order not found.";
-  if (order.paymentStatus !== "Paid") return "Only a Paid order can be marked partially paid here.";
+  if (order.status === "Cancelled") return "This order is cancelled.";
   const amount = Math.round(Number(amountReceived) * 100) / 100;
   if (!(amount > 0)) return "Enter the amount the customer has actually paid.";
   if (amount >= order.total) return `That is the full total (₹${order.total}). Add the courier or extra charge first, or enter less than the total.`;
   const due = Math.round((order.total - amount) * 100) / 100;
-  updateOrderInStore(withHistory({ ...order, paymentStatus: "Partially Paid", amountPaid: amount }, order.status, `Marked partially paid by the desk: ₹${amount} received, ₹${due} due.`));
+  const plan = order.preorderPayment;
+  updateOrderInStore(
+    withHistory(
+      { ...order, paymentStatus: "Partially Paid", amountPaid: amount, preorderPayment: plan && plan.balancePaidAt && amount <= plan.advance ? { ...plan, balancePaidAt: undefined, balanceRef: undefined } : plan },
+      order.status,
+      `Marked partially paid by the desk: ₹${amount} received, ₹${due} due.`
+    )
+  );
   return `Marked partially paid: ₹${amount} received, ₹${due} due. Send the payment link below for the rest.`;
+}
+
+/** The desk marks an order fully paid by hand (payment checked outside the system). */
+export function markFullyPaid(orderId: string, note?: string) {
+  const order = getOrder(orderId);
+  if (!order) return "Order not found.";
+  if (order.status === "Cancelled") return "This order is cancelled.";
+  if (order.paymentStatus === "Paid" && (order.amountPaid ?? order.total) >= order.total) return "This order is already fully paid.";
+  const at = new Date().toISOString();
+  const plan = order.preorderPayment;
+  updateOrderInStore(
+    withHistory(
+      {
+        ...order,
+        paymentStatus: "Paid",
+        amountPaid: order.total,
+        paidAt: order.paidAt ?? at,
+        status: order.status === "Pending" ? "Ordered" : order.status,
+        preorderPayment: plan && !plan.balancePaidAt ? { ...plan, balancePaidAt: at, balanceRef: "Marked paid by the desk" } : plan,
+      },
+      order.status === "Pending" ? "Ordered" : order.status,
+      `Marked fully paid by the desk${note ? ` · ${note}` : ""}: ₹${order.total} received.`
+    )
+  );
+  return `Marked fully paid: ₹${order.total} received.`;
 }
 
 export function recordPayment(orderId: string, input: { method: string; reference?: string; razorpayPaymentId?: string }) {

@@ -40,6 +40,7 @@ import {
   setPickupWindow,
   convertToPreorder,
   markPartiallyPaid,
+  markFullyPaid,
   markShippingDue,
   addExtraCharge,
 } from "@/lib/admin-store";
@@ -1996,14 +1997,18 @@ function OrderDetail({ order, onChanged }: { order: Order; onChanged: () => void
             </div>
           )}
 
-          {order.paymentStatus === "Paid" && order.status !== "Cancelled" && (
-            <div className="mt-3 grid gap-2 border-t border-border pt-3 sm:grid-cols-[1fr_auto]">
+          {order.status !== "Cancelled" && (
+            <div className="mt-3 grid gap-2 border-t border-border pt-3 sm:grid-cols-[1fr_auto_auto]">
               <TextInput type="number" min={1} aria-label="Amount actually received" placeholder={`Amount actually received (total ${rupees(order.total)})`} value={partAmount} onChange={(event) => setPartAmount(event.target.value)} />
               <Button variant="outline" disabled={!partAmount} onClick={() => {
                 if (!window.confirm(`Mark this order partially paid with ₹${partAmount} received?`)) return;
                 run("mark-partial", () => { const note = markPartiallyPaid(order.id, Number(partAmount)); if (note.startsWith("Marked")) setPartAmount(""); return note; });
               }}>Mark as partially paid</Button>
-              <p className="text-[11px] text-text-muted sm:col-span-2">For an order taken as fully paid by mistake. To charge courier on top, use Add extra charge above instead; it turns the order Partially Paid by itself.</p>
+              <Button variant="outline" disabled={order.paymentStatus === "Paid" && (order.amountPaid ?? order.total) >= order.total} onClick={() => {
+                if (!window.confirm(`Mark this order fully paid (₹${order.total} received)? Only do this after checking the payment.`)) return;
+                run("mark-paid", () => markFullyPaid(order.id));
+              }}>Mark as paid</Button>
+              <p className="text-[11px] text-text-muted sm:col-span-3">Set the payment by hand after checking it: partially paid with the amount actually received, or fully paid. To charge courier on top, use Add extra charge above instead; it turns the order Partially Paid by itself.</p>
             </div>
           )}
 

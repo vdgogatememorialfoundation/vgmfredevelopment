@@ -468,6 +468,14 @@ export async function cancelBalancePaymentLink(orderId: string, reason?: string)
   return "Balance payment link cancelled on Razorpay. You can now change the book or courier charges and send a fresh link.";
 }
 
+/** A Razorpay payment already counted on the order (advance or earlier payment) must never be recorded again as a full payment. */
+function paymentAlreadyCounted(order: Order, paymentId?: string) {
+  if (order.paymentLink?.purpose === "advance") return true;
+  if (!paymentId) return false;
+  if (order.razorpayPaymentId === paymentId || order.paymentRef === paymentId) return true;
+  return (order.history ?? []).some((entry) => entry.note?.includes(paymentId));
+}
+
 /** Before editing order items/charges, verify & cancel any open unpaid Razorpay payment links so the customer cannot pay the old amount. */
 export async function retireOpenPaymentLinksBeforeEdit(orderId: string) {
   const order = getOrder(orderId);
@@ -481,6 +489,7 @@ export async function retireOpenPaymentLinksBeforeEdit(orderId: string) {
     if (order.paymentLink.provider === "razorpay" && order.paymentLink.id) {
       const current = await api<{ status: string; paymentId?: string }>({ action: "link-status", linkId: order.paymentLink.id });
       if (current.ok && current.status === "paid") {
+        if (paymentAlreadyCounted(order, current.paymentId)) return { cancelledBalanceLink, cancelledOrderLink };
         recordPayment(order.id, { method: "Razorpay payment link", reference: current.paymentId });
         throw new Error("The customer has already paid the earlier payment link. The order is now marked Paid.");
       }
@@ -643,6 +652,7 @@ export async function refreshPaymentLink(orderId: string) {
       });
       return `Advance ₹${plan.advance} paid on Razorpay. Balance ₹${plan.balance} and courier are due later.`;
     }
+    if (paymentAlreadyCounted(order, result.paymentId)) return "This link's payment is already counted on the order.";
     recordPayment(order.id, { method: "Razorpay payment link", reference: result.paymentId, razorpayPaymentId: result.paymentId });
     return "Paid on Razorpay. The order is confirmed.";
   }
